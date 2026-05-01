@@ -1,0 +1,272 @@
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+
+const BRAND = {
+  primary: '#386641',
+  primaryHover: '#294c30',
+  bg: '#faf9f6',
+  textDark: '#2c352b',
+  textMid: '#4a5448',
+  textLight: '#768074',
+  highlight: '#a8d5a2',
+  card: '#f6f5f0',
+  inputBorder: '#e0e3dc',
+};
+
+const BACKGROUND_IMAGE =
+  'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?q=80&w=2000&auto=format&fit=crop';
+
+export default function RegisterScreen() {
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+
+  const textInputBgColor = isDark ? '#1e241f' : '#ffffff';
+  const textInputBorderColor = isDark ? '#2f3a33' : BRAND.inputBorder;
+  const textColor = isDark ? '#f2f4f0' : BRAND.textDark;
+  const mutedText = isDark ? '#cfd6cf' : BRAND.textLight;
+  const cardColor = isDark ? '#1a1f1b' : BRAND.card;
+  const buttonColor = isDark ? '#4b7d57' : BRAND.primary;
+  const buttonText = '#ffffff';
+
+  const handleRegister = () => {
+    if (!fullName || !email || !password || !confirmPassword) {
+      Alert.alert('Error', 'Please fill in all fields');
+      return;
+    }
+
+    if (!email.includes('@')) {
+      Alert.alert('Error', 'Please enter a valid email address');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Error', 'Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
+    setTimeout(() => {
+      setLoading(false);
+      Alert.alert('Success', 'Account created successfully');
+      router.replace('/login');
+    }, 1200);
+  };
+
+  return (
+    <View style={styles.container}>
+      <Image source={{ uri: BACKGROUND_IMAGE }} style={styles.backgroundImage} contentFit="cover" />
+      <LinearGradient
+        colors={isDark ? ['rgba(10,14,12,0.65)', 'rgba(20,28,22,0.85)'] : ['rgba(86,98,85,0.55)', 'rgba(120,136,118,0.75)']}
+        style={styles.backgroundOverlay}
+      />
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <View style={[styles.card, { backgroundColor: cardColor }]}>
+          <View style={styles.header}>
+            <ThemedText type="title" style={[styles.title, { color: textColor }]}>Join EcoManage</ThemedText>
+            <ThemedText style={[styles.subtitle, { color: mutedText }]}>
+              Create an account to participate in community care.
+            </ThemedText>
+          </View>
+
+          <View style={styles.form}>
+            <View style={styles.inputGroup}>
+              <ThemedText style={[styles.label, { color: textColor }]}>Full Name</ThemedText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: textInputBgColor,
+                    borderColor: textInputBorderColor,
+                    color: textColor,
+                  },
+                ]}
+                placeholder="Your Name"
+                placeholderTextColor={isDark ? '#9aa59a' : '#9aa59a'}
+                value={fullName}
+                onChangeText={setFullName}
+                editable={!loading}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <ThemedText style={[styles.label, { color: textColor }]}>Email Address</ThemedText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: textInputBgColor,
+                    borderColor: textInputBorderColor,
+                    color: textColor,
+                  },
+                ]}
+                placeholder="you@gmail.com"
+                placeholderTextColor={isDark ? '#9aa59a' : '#9aa59a'}
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                editable={!loading}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <ThemedText style={[styles.label, { color: textColor }]}>Password</ThemedText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: textInputBgColor,
+                    borderColor: textInputBorderColor,
+                    color: textColor,
+                  },
+                ]}
+                placeholder="••••••••"
+                placeholderTextColor={isDark ? '#9aa59a' : '#9aa59a'}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={true}
+                editable={!loading}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <ThemedText style={[styles.label, { color: textColor }]}>Confirm Password</ThemedText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: textInputBgColor,
+                    borderColor: textInputBorderColor,
+                    color: textColor,
+                  },
+                ]}
+                placeholder="••••••••"
+                placeholderTextColor={isDark ? '#9aa59a' : '#9aa59a'}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                secureTextEntry={true}
+                editable={!loading}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.loginButton, { backgroundColor: buttonColor }, loading && styles.loginButtonDisabled]}
+              onPress={handleRegister}
+              disabled={loading}
+            >
+              <ThemedText style={[styles.loginButtonText, { color: buttonText }]}>
+                {loading ? 'Creating account...' : 'Create Account'}
+              </ThemedText>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.footer}>
+            <ThemedText style={[styles.signUpText, { color: mutedText }]}>Already have an account?</ThemedText>
+            <TouchableOpacity onPress={() => router.push('/login')}>
+              <ThemedText style={[styles.signUpLink, { color: buttonColor }]}>Sign in here</ThemedText>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  backgroundImage: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  backgroundOverlay: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 32,
+  },
+  card: {
+    borderRadius: 28,
+    paddingHorizontal: 22,
+    paddingTop: 28,
+    paddingBottom: 24,
+    shadowColor: '#0b120d',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  header: {
+    marginBottom: 24,
+    alignItems: 'center',
+  },
+  title: {
+    marginBottom: 8,
+    fontSize: 28,
+    fontWeight: '800',
+  },
+  subtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  form: {
+    marginBottom: 20,
+  },
+  inputGroup: {
+    marginBottom: 14,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    fontSize: 15,
+  },
+  loginButton: {
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  loginButtonDisabled: {
+    opacity: 0.6,
+  },
+  loginButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  footer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signUpText: {
+    fontSize: 13,
+  },
+  signUpLink: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});
