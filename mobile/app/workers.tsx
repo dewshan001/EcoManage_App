@@ -1,13 +1,18 @@
 import { Feather } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
-import { Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAuth } from '@/app/context/auth-context';
+import { API_URL } from '@/constants/configs';
 
 type WorkerStatus = 'Available' | 'On Duty' | 'On Leave';
 
 type WorkerItem = {
-  id: string;
+  _id: string;
   workerId: string;
   name: string;
+  email: string;
   role: string;
   contact: string;
   status: WorkerStatus;
@@ -20,17 +25,86 @@ const DEMO_WORKERS: WorkerItem[] = [
 ];
 
 export default function WorkersScreen() {
+  const [workers, setWorkers] = useState<WorkerItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [activeView, setActiveView] = useState<'dashboard' | 'roster' | 'mapping'>('dashboard');
   const [registerModalVisible, setRegisterModalVisible] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [contact, setContact] = useState('');
   const [role, setRole] = useState('Collector');
   const [specialty, setSpecialty] = useState('General Waste');
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [specialtyDropdownOpen, setSpecialtyDropdownOpen] = useState(false);
   const drawerAnim = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
+
+  const { user } = useAuth();
+
+  const fetchWorkers = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/workers`, {
+        headers: {
+          Authorization: `Bearer ${user?.token}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setWorkers(data);
+      } else {
+        Alert.alert('Error', data.message || 'Failed to fetch workers');
+      }
+    } catch (error) {
+      Alert.alert('Network Error', 'Could not connect to the server');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWorkers();
+  }, []);
+
+  const handleRegisterWorker = async () => {
+    if (!fullName || !email || !role) {
+      Alert.alert('Error', 'Please fill in all required fields');
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/workers`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user?.token}`,
+        },
+        body: JSON.stringify({
+          name: fullName,
+          email,
+          role,
+          specialty,
+          contact,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        Alert.alert('Success', 'Worker registered successfully');
+        setRegisterModalVisible(false);
+        setFullName('');
+        setEmail('');
+        setContact('');
+        fetchWorkers();
+      } else {
+        Alert.alert('Registration Failed', data.message || 'Something went wrong');
+      }
+    } catch (error) {
+      Alert.alert('Network Error', 'Could not connect to the server');
+    }
+  };
 
   const roleOptions = ['Collector', 'Driver', 'Supervisor', 'Maintenance'];
   const specialtyOptions = ['General Waste', 'Recycling', 'Hazardous', 'Heavy Vehicle', 'Light Vehicle', 'Field Ops'];
@@ -72,16 +146,16 @@ export default function WorkersScreen() {
   });
 
   const staffStats = useMemo(() => {
-    const total = DEMO_WORKERS.length;
-    const available = DEMO_WORKERS.filter((w) => w.status === 'Available').length;
-    const onDuty = DEMO_WORKERS.filter((w) => w.status === 'On Duty').length;
-    const onLeave = DEMO_WORKERS.filter((w) => w.status === 'On Leave').length;
+    const total = workers.length;
+    const available = workers.filter((w) => w.status === 'Available').length;
+    const onDuty = workers.filter((w) => w.status === 'On Duty').length;
+    const onLeave = workers.filter((w) => w.status === 'On Leave').length;
     return { total, available, onDuty, onLeave };
-  }, []);
+  }, [workers]);
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -130,44 +204,26 @@ export default function WorkersScreen() {
                 </TouchableOpacity>
 
                 <View style={styles.workersList}>
-                  <View style={styles.workerCard}>
-                    <View style={styles.workerInitials}>
-                      <Text style={styles.workerInitialsText}>W</Text>
+                  {workers.slice(0, 3).map((worker) => (
+                    <View key={worker._id} style={styles.workerCard}>
+                      <View style={styles.workerInitials}>
+                        <Text style={styles.workerInitialsText}>{worker.name.charAt(0)}</Text>
+                      </View>
+                      <View style={styles.workerInfo}>
+                        <Text style={styles.workerName}>{worker.name}</Text>
+                        <Text style={styles.workerDetails}>{worker.workerId} • {worker.role} • {worker.specialty}</Text>
+                      </View>
+                      <View style={[
+                        styles.workerStatus, 
+                        worker.status === 'Available' ? styles.workerStatusAvailable : styles.workerStatusDuty
+                      ]}>
+                        <Text style={styles.workerStatusText}>{worker.status.toUpperCase()}</Text>
+                      </View>
                     </View>
-                    <View style={styles.workerInfo}>
-                      <Text style={styles.workerName}>worker1</Text>
-                      <Text style={styles.workerDetails}>W004 • Collector • General Waste</Text>
-                    </View>
-                    <View style={[styles.workerStatus, styles.workerStatusAvailable]}>
-                      <Text style={styles.workerStatusText}>AVAILABLE</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.workerCard}>
-                    <View style={styles.workerInitials}>
-                      <Text style={styles.workerInitialsText}>P</Text>
-                    </View>
-                    <View style={styles.workerInfo}>
-                      <Text style={styles.workerName}>pasidu</Text>
-                      <Text style={styles.workerDetails}>W002 • Collector • General Waste</Text>
-                    </View>
-                    <View style={[styles.workerStatus, styles.workerStatusAvailable]}>
-                      <Text style={styles.workerStatusText}>AVAILABLE</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.workerCard}>
-                    <View style={styles.workerInitials}>
-                      <Text style={styles.workerInitialsText}>NW</Text>
-                    </View>
-                    <View style={styles.workerInfo}>
-                      <Text style={styles.workerName}>New Worker 2</Text>
-                      <Text style={styles.workerDetails}>W001 • Driver • Heavy Vehicle</Text>
-                    </View>
-                    <View style={[styles.workerStatus, styles.workerStatusAvailable]}>
-                      <Text style={styles.workerStatusText}>AVAILABLE</Text>
-                    </View>
-                  </View>
+                  ))}
+                  {workers.length === 0 && (
+                    <Text style={{ textAlign: 'center', color: '#6b7280', marginTop: 10 }}>No workers found</Text>
+                  )}
                 </View>
               </View>
 
@@ -256,8 +312,8 @@ export default function WorkersScreen() {
 
                   {/* Table Rows */}
                   <View style={styles.rosterTableBody}>
-                    {DEMO_WORKERS.map((worker, index) => (
-                      <View key={worker.id} style={[styles.rosterTableRow, index !== DEMO_WORKERS.length - 1 && styles.rosterTableRowBorder]}>
+                    {workers.map((worker, index) => (
+                      <View key={worker._id} style={[styles.rosterTableRow, index !== workers.length - 1 && styles.rosterTableRowBorder]}>
                         <View style={[styles.rosterTableDataCell, styles.rosterTableDataCellStaffMember]}>
                           <View style={styles.rosterWorkerInitials}>
                             <Text style={styles.rosterWorkerInitialsText}>
@@ -272,7 +328,7 @@ export default function WorkersScreen() {
                         </View>
                         <View style={styles.rosterTableDataCell}>
                           <Text style={styles.rosterTableDataValue}>
-                            {worker.role === 'Driver' ? 'Heavy Vehicle' : 'General Waste'}
+                            {worker.specialty}
                           </Text>
                         </View>
                         <View style={styles.rosterTableDataCell}>
@@ -282,13 +338,38 @@ export default function WorkersScreen() {
                           <Text style={styles.rosterTableDataValue}>-</Text>
                         </View>
                         <View style={[styles.rosterTableDataCell, styles.rosterTableDataCellEnd]}>
-                          <View style={[styles.rosterStatusBadge, styles.rosterStatusAvailable]}>
-                            <Text style={styles.rosterStatusBadgeText}>AVAILABLE</Text>
+                          <View style={[
+                            styles.rosterStatusBadge, 
+                            worker.status === 'Available' ? styles.rosterStatusAvailable : styles.rosterStatusDuty
+                          ]}>
+                            <Text style={styles.rosterStatusBadgeText}>{worker.status.toUpperCase()}</Text>
                           </View>
                           <TouchableOpacity style={styles.rosterActionButton}>
                             <Feather name="edit-2" size={12} color="#3b82f6" />
                           </TouchableOpacity>
-                          <TouchableOpacity style={styles.rosterActionButton}>
+                          <TouchableOpacity 
+                            style={styles.rosterActionButton}
+                            onPress={async () => {
+                              Alert.alert('Delete Worker', `Are you sure you want to remove ${worker.name}?`, [
+                                { text: 'Cancel', style: 'cancel' },
+                                { 
+                                  text: 'Delete', 
+                                  style: 'destructive',
+                                  onPress: async () => {
+                                    try {
+                                      const res = await fetch(`${API_URL}/api/workers/${worker._id}`, {
+                                        method: 'DELETE',
+                                        headers: { Authorization: `Bearer ${user?.token}` }
+                                      });
+                                      if (res.ok) {
+                                        fetchWorkers();
+                                      }
+                                    } catch (err) {}
+                                  }
+                                }
+                              ]);
+                            }}
+                          >
                             <Feather name="trash-2" size={12} color="#ef4444" />
                           </TouchableOpacity>
                         </View>
@@ -415,6 +496,7 @@ export default function WorkersScreen() {
             style={[
               styles.drawer,
               {
+                paddingTop: insets.top + 24,
                 transform: [{ translateX: drawerTranslateX }],
               },
             ]}>
@@ -634,16 +716,7 @@ export default function WorkersScreen() {
               </TouchableOpacity>
               <TouchableOpacity 
                 style={styles.registerSubmitButton}
-                onPress={() => {
-                  // Handle registration
-                  console.log('Registering:', { fullName, email, password, role, specialty });
-                  setRegisterModalVisible(false);
-                  setFullName('');
-                  setEmail('');
-                  setPassword('');
-                  setRole('Collector');
-                  setSpecialty('General Waste');
-                }}>
+                onPress={handleRegisterWorker}>
                 <Text style={styles.registerSubmitButtonText}>Register</Text>
               </TouchableOpacity>
             </View>
@@ -660,8 +733,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#dbe8db',
   },
   header: {
-    paddingTop: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   menuButton: {
     width: 36,
@@ -677,7 +749,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 16,
+    padding: 20,
+    paddingBottom: 40,
   },
   pageHeader: {
     marginBottom: 20,

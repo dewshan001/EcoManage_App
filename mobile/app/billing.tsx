@@ -13,6 +13,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const API_BASE = 'http://YOUR_API_URL/api';
 
@@ -166,6 +167,7 @@ export default function BillingScreen() {
   const loaderSpin = useRef(new Animated.Value(0)).current;
   const panelAnim = useRef(new Animated.Value(0)).current;
   const successScale = useRef(new Animated.Value(0.8)).current;
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     safeGetItem('user')
@@ -369,7 +371,7 @@ export default function BillingScreen() {
         </Animated.View>
       ) : null}
 
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}>
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.headerTitle}>Services Payment & Billings</Text>

@@ -1,14 +1,17 @@
 import { Feather } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
-import { Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAuth } from '@/app/context/auth-context';
+import { API_URL } from '@/constants/configs';
 
 type ResidentStatus = 'Active' | 'Pending' | 'Inactive';
 
 type ResidentItem = {
-  id: string;
-  residentId: string;
+  _id: string;
   name: string;
-  address: string;
+  email: string;
   role: string;
   status: ResidentStatus;
 };
@@ -31,6 +34,8 @@ const STATUS_COUNTS = [
 ] as const;
 
 export default function UsersScreen() {
+  const [residents, setResidents] = useState<ResidentItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [activeView, setActiveView] = useState<'dashboard' | 'stats'>('dashboard');
   const [registerModalVisible, setRegisterModalVisible] = useState(false);
@@ -41,6 +46,31 @@ export default function UsersScreen() {
   const [residentRole, setResidentRole] = useState('Household Lead');
   const [residentRoleDropdownOpen, setResidentRoleDropdownOpen] = useState(false);
   const drawerAnim = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
+
+  const { user } = useAuth();
+
+  const fetchUsers = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/users`, {
+        headers: {
+          Authorization: `Bearer ${user?.token}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setResidents(data);
+      }
+    } catch (error) {
+      console.error('Fetch users failed', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchUsers();
+  }, []);
 
   const roleOptions = ['Household Lead', 'Tenant', 'Property Owner', 'Account Holder'];
 
@@ -81,30 +111,29 @@ export default function UsersScreen() {
   });
 
   const residentStats = useMemo(() => {
-    const total = DEMO_RESIDENTS.length;
-    const active = DEMO_RESIDENTS.filter((resident) => resident.status === 'Active').length;
-    const pending = DEMO_RESIDENTS.filter((resident) => resident.status === 'Pending').length;
+    const total = residents.length;
+    const active = residents.filter((resident) => resident.status === 'Active').length;
+    const pending = residents.filter((resident) => resident.status === 'Pending').length;
     return { total, active, pending };
-  }, []);
+  }, [residents]);
 
   const filteredResidents = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) {
-      return DEMO_RESIDENTS;
+      return residents;
     }
-    return DEMO_RESIDENTS.filter((resident) => {
+    return residents.filter((resident) => {
       return (
-        resident.residentId.toLowerCase().includes(query) ||
         resident.name.toLowerCase().includes(query) ||
-        resident.address.toLowerCase().includes(query) ||
+        resident.email.toLowerCase().includes(query) ||
         resident.role.toLowerCase().includes(query)
       );
     });
-  }, [searchQuery]);
+  }, [searchQuery, residents]);
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -157,16 +186,15 @@ export default function UsersScreen() {
                 />
               </View>
 
-              <View style={styles.residentList}>
-                {filteredResidents.map((resident) => (
-                  <View key={resident.id} style={styles.residentCard}>
+              <View style={styles.residentsList}>
+                {filteredResidents.map((resident, index) => (
+                  <View key={resident._id} style={[styles.residentCard, index !== filteredResidents.length - 1 && styles.residentCardBorder]}>
                     <View style={styles.residentAvatar}>
                       <Text style={styles.residentAvatarText}>{resident.name.charAt(0)}</Text>
                     </View>
                     <View style={styles.residentInfo}>
                       <Text style={styles.residentName}>{resident.name}</Text>
-                      <Text style={styles.residentMeta}>{resident.residentId} • {resident.role}</Text>
-                      <Text style={styles.residentAddress}>{resident.address}</Text>
+                      <Text style={styles.residentMeta}>{resident.email} • {resident.role}</Text>
                     </View>
                     <View style={[
                       styles.residentStatus,
@@ -206,7 +234,7 @@ export default function UsersScreen() {
             <TouchableOpacity style={styles.overlayTouch} onPress={closeDrawer} />
           </Animated.View>
 
-          <Animated.View style={[styles.drawer, { transform: [{ translateX: drawerTranslateX }] }]}>
+          <Animated.View style={[styles.drawer, { paddingTop: insets.top + 24, transform: [{ translateX: drawerTranslateX }] }]}>
             <View style={styles.drawerHeader}>
               <View>
                 <Text style={styles.drawerTitle}>NAVIGATION</Text>

@@ -8,6 +8,7 @@ import { Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from
 import { useAuth } from '@/app/context/auth-context';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { API_URL } from '@/constants/configs';
 
 const BRAND = {
   primary: '#386641',
@@ -32,13 +33,13 @@ export default function LoginScreen() {
   const [modalTitle, setModalTitle] = useState('');
   const [modalMessage, setModalMessage] = useState('');
   const [modalTone, setModalTone] = useState<'success' | 'error' | 'info'>('info');
-  const [afterModal, setAfterModal] = useState<null | 'goTabs'>(null);
+  const [afterModal, setAfterModal] = useState<string | null>(null);
   const router = useRouter();
-  const { loginAsAdmin } = useAuth();
+  const { login } = useAuth();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
 
-  const openStatusModal = (title: string, message: string, tone: 'success' | 'error' | 'info', after?: 'goTabs') => {
+  const openStatusModal = (title: string, message: string, tone: 'success' | 'error' | 'info', after?: string) => {
     setModalTitle(title);
     setModalMessage(message);
     setModalTone(tone);
@@ -50,8 +51,8 @@ export default function LoginScreen() {
     setModalVisible(false);
     const nextAction = afterModal;
     setAfterModal(null);
-    if (nextAction === 'goTabs') {
-      router.replace('/(tabs)');
+    if (nextAction) {
+      router.replace(nextAction as any);
     }
   };
 
@@ -69,20 +70,35 @@ export default function LoginScreen() {
 
     setLoading(true);
 
-    setTimeout(() => {
-      const isAdmin = email.trim().toLowerCase() === 'admin@ecomanage.com' && password === '123456';
+    try {
+      const response = await fetch(`${API_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          password: password,
+        }),
+      });
 
-      if (!isAdmin) {
-        setLoading(false);
-        openStatusModal('Login failed', 'Invalid admin credentials.', 'error');
-        return;
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Login failed');
       }
 
-      loginAsAdmin();
+      // Successful login
+      login(data);
+      safeSetItem('user', JSON.stringify(data));
       setLoading(false);
-      safeSetItem('user', JSON.stringify({ role: 'admin', email: email.trim() }));
-      openStatusModal('Welcome back', 'Admin login successful.', 'success', 'goTabs');
-    }, 600);
+      
+      const targetRoute = data.role === 'admin' ? '/workers' : '/(tabs)';
+      openStatusModal('Welcome back', `${data.name}, login successful.`, 'success', targetRoute as any);
+    } catch (error: any) {
+      setLoading(false);
+      openStatusModal('Login failed', error.message || 'Something went wrong.', 'error');
+    }
   };
 
   const handleSignUp = () => {

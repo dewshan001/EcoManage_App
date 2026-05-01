@@ -6,6 +6,7 @@ import { Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from
 
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { API_URL } from '@/constants/configs';
 
 const BRAND = {
   primary: '#386641',
@@ -40,7 +41,7 @@ export default function RegisterScreen() {
   const buttonColor = isDark ? '#4b7d57' : BRAND.primary;
   const buttonText = '#ffffff';
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     if (!fullName || !email || !password || !confirmPassword) {
       Alert.alert('Error', 'Please fill in all fields');
       return;
@@ -57,11 +58,33 @@ export default function RegisterScreen() {
     }
 
     setLoading(true);
-    setTimeout(() => {
+    
+    try {
+      const response = await fetch(`${API_URL}/api/auth/register`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          password: password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Registration failed');
+      }
+
       setLoading(false);
-      Alert.alert('Success', 'Account created successfully');
+      Alert.alert('Success', 'Account created successfully. Please sign in.');
       router.replace('/login');
-    }, 1200);
+    } catch (error: any) {
+      setLoading(false);
+      Alert.alert('Registration Failed', error.message || 'Something went wrong.');
+    }
   };
 
   return (

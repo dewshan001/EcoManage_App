@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { useMemo, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RegisterVehicleModal from '@/components/RegisterVehicleModal';
 
 type VehicleStatus = 'Available' | 'In Use' | 'Maintenance';
@@ -111,6 +112,7 @@ export default function VehiclesScreen() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [registerModalVisible, setRegisterModalVisible] = useState(false);
   const drawerAnim = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
 
   const openDrawer = () => {
     setDrawerVisible(true);
@@ -199,7 +201,7 @@ export default function VehiclesScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -542,6 +544,7 @@ export default function VehiclesScreen() {
             style={[
               styles.drawer,
               {
+                paddingTop: insets.top + 24,
                 transform: [{ translateX: drawerTranslateX }],
               },
             ]}>
