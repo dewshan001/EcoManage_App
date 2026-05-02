@@ -1,4 +1,5 @@
-import { safeGetItem } from '@/app/utils/safe-storage';
+import { useRouter } from 'expo-router';
+import { safeGetItem } from '@/utils/safe-storage';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,9 +14,12 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { useAuth } from '@/context/auth-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const API_BASE = 'http://YOUR_API_URL/api';
+import { API_URL } from '@/constants/configs';
+
+const API_BASE = `${API_URL}/api`;
 
 const COLORS = {
   primary: '#10b981',
@@ -32,29 +36,31 @@ const COLORS = {
   errorText: '#991b1b',
   amber: '#f59e0b',
   blue: '#3b82f6',
+  lightBg: '#f0fdf4',
 };
 
 type UserRole = 'resident' | 'admin';
 
 type Invoice = {
-  id: string;
+  _id: string;
+  invoiceId: string;
   status: 'paid' | 'unpaid';
-  date: string;
+  createdAt: string;
   taskType: string;
-  residentName: string;
-  taskId: string;
+  user: { name: string };
+  pickup: { _id: string };
   wasteFee: number;
   laborFee: number;
   vehicleFee: number;
+  discount: number;
   total: number;
 };
 
 type Task = {
-  id: string;
-  location: string;
-  residentName: string;
-  vehicle: string;
-  date: string;
+  _id: string;
+  location: { address: string };
+  user: { name: string };
+  createdAt: string;
 };
 
 type BannerState = {
@@ -63,58 +69,16 @@ type BannerState = {
 } | null;
 
 const DEFAULT_FEES: Record<string, { wasteFee: number; laborFee: number; vehicleFee: number }> = {
-  'General Waste': { wasteFee: 20, laborFee: 15, vehicleFee: 25 },
-  'Bulk Waste': { wasteFee: 50, laborFee: 30, vehicleFee: 40 },
-  'Hazardous Waste': { wasteFee: 100, laborFee: 50, vehicleFee: 60 },
-  Recyclables: { wasteFee: 10, laborFee: 10, vehicleFee: 15 },
+  'General Waste': { wasteFee: 500, laborFee: 300, vehicleFee: 400 },
+  'Bulk Waste': { wasteFee: 1500, laborFee: 800, vehicleFee: 1000 },
+  'Hazardous Waste': { wasteFee: 3000, laborFee: 1500, vehicleFee: 2000 },
+  Recyclables: { wasteFee: 200, laborFee: 200, vehicleFee: 300 },
 };
 
-const MOCK_INVOICES: Invoice[] = [
-  {
-    id: 'INV-001',
-    status: 'unpaid',
-    date: 'Apr 12, 2026',
-    taskType: 'General Waste',
-    residentName: 'A. Perera',
-    taskId: 'TASK-1120',
-    wasteFee: 20,
-    laborFee: 15,
-    vehicleFee: 25,
-    total: 60,
-  },
-  {
-    id: 'INV-002',
-    status: 'paid',
-    date: 'Apr 18, 2026',
-    taskType: 'Recyclables',
-    residentName: 'D. Jayasinghe',
-    taskId: 'TASK-1132',
-    wasteFee: 10,
-    laborFee: 10,
-    vehicleFee: 15,
-    total: 35,
-  },
-];
-
-const MOCK_TASKS: Task[] = [
-  {
-    id: 'TASK-1220',
-    location: 'Colombo 03',
-    residentName: 'N. Fernando',
-    vehicle: 'Pickup Truck',
-    date: 'Apr 24, 2026',
-  },
-  {
-    id: 'TASK-1221',
-    location: 'Galle Road',
-    residentName: 'S. Silva',
-    vehicle: 'Waste Compactor',
-    date: 'Apr 25, 2026',
-  },
-];
+const MOCK_TASKS: Task[] = [];
 
 function formatCurrency(value: number) {
-  return `$${value.toFixed(2)}`;
+  return `Rs. ${value.toLocaleString()}`;
 }
 
 function detectCardType(cardNumber: string) {
@@ -143,12 +107,13 @@ export default function BillingScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [tasks] = useState<Task[]>(MOCK_TASKS);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [wasteType, setWasteType] = useState('General Waste');
-  const [wasteFee, setWasteFee] = useState('20');
-  const [laborFee, setLaborFee] = useState('15');
-  const [vehicleFee, setVehicleFee] = useState('25');
+  const [wasteFee, setWasteFee] = useState('500');
+  const [laborFee, setLaborFee] = useState('300');
+  const [vehicleFee, setVehicleFee] = useState('400');
+  const [discount, setDiscount] = useState('0');
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [submittingInvoice, setSubmittingInvoice] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -165,25 +130,13 @@ export default function BillingScreen() {
   const [banner, setBanner] = useState<BannerState>(null);
   const bannerAnim = useRef(new Animated.Value(-80)).current;
   const loaderSpin = useRef(new Animated.Value(0)).current;
-  const panelAnim = useRef(new Animated.Value(0)).current;
   const successScale = useRef(new Animated.Value(0.8)).current;
   const insets = useSafeAreaInsets();
 
-  useEffect(() => {
-    safeGetItem('user')
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        const roleValue = String(parsed?.role || '').toLowerCase();
-        if (['admin', 'manager', 'garbagemanager'].includes(roleValue)) {
-          setRole('admin');
-        }
-      })
-      .finally(() => {
-        setLoading(false);
-        setInvoices(MOCK_INVOICES);
-      });
-  }, []);
+  const router = useRouter();
+  const { user, role: authRole } = useAuth();
+
+
 
   useEffect(() => {
     Animated.loop(
@@ -195,13 +148,7 @@ export default function BillingScreen() {
     ).start();
   }, [loaderSpin]);
 
-  useEffect(() => {
-    Animated.timing(panelAnim, {
-      toValue: invoiceOpen ? 1 : 0,
-      duration: 240,
-      useNativeDriver: false,
-    }).start();
-  }, [invoiceOpen, panelAnim]);
+
 
   useEffect(() => {
     if (paymentSuccess) {
@@ -219,10 +166,7 @@ export default function BillingScreen() {
     outputRange: ['0deg', '360deg'],
   });
 
-  const panelHeight = panelAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 360],
-  });
+
 
   const showBanner = (type: 'success' | 'error', message: string) => {
     setBanner({ type, message });
@@ -241,15 +185,60 @@ export default function BillingScreen() {
     });
   };
 
-  const refreshInvoices = () => {
+  const refreshInvoices = async () => {
     setLoading(true);
     setError(null);
-    setTimeout(() => {
+    try {
+      const response = await fetch(`${API_BASE}/billing`, {
+        headers: {
+          Authorization: `Bearer ${user?.token}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setInvoices(data);
+      } else {
+        setError(data.message || 'Failed to fetch invoices');
+      }
+    } catch (err) {
+      setError('Network error. Please try again.');
+    } finally {
       setLoading(false);
-      setInvoices(MOCK_INVOICES);
-      showBanner('success', 'Billing data refreshed');
-    }, 800);
+    }
   };
+
+  const fetchPendingTasks = async () => {
+    try {
+      const response = await fetch(`${API_BASE}/billing/pending-tasks`, {
+        headers: {
+          Authorization: `Bearer ${user?.token}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setTasks(data);
+      }
+    } catch (error) {
+      console.error('Fetch pending tasks failed', error);
+    }
+  };
+
+  useEffect(() => {
+    if (user && role === 'admin') {
+      fetchPendingTasks();
+    }
+  }, [user, role, invoiceOpen]);
+
+  useEffect(() => {
+    if (user) {
+      if (['admin', 'manager', 'garbagemanager'].includes(authRole)) {
+        setRole('admin');
+      } else {
+        setRole('resident');
+      }
+      refreshInvoices();
+    }
+  }, [user, authRole]);
 
   const stats = useMemo(() => {
     const totalRevenue = invoices.reduce((sum, inv) => sum + inv.total, 0);
@@ -269,18 +258,44 @@ export default function BillingScreen() {
     setVehicleFee(String(fees.vehicleFee));
   };
 
-  const handleGenerateInvoice = () => {
+  const handleGenerateInvoice = async () => {
     if (!selectedTask) {
       showBanner('error', 'Select a task first');
       return;
     }
     setSubmittingInvoice(true);
-    setTimeout(() => {
-      setSubmittingInvoice(false);
-      showBanner('success', 'Invoice generated and sent');
-      setInvoiceOpen(false);
-      setSelectedTask(null);
-    }, 900);
+    try {
+        const response = await fetch(`${API_BASE}/billing`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${user?.token}`,
+            },
+            body: JSON.stringify({
+                pickupId: selectedTask._id,
+                wasteType,
+                wasteFee,
+                laborFee,
+                vehicleFee,
+                discount,
+            }),
+        });
+
+        if (response.ok) {
+            showBanner('success', 'Invoice generated and sent');
+            setInvoiceOpen(false);
+            setSelectedTask(null);
+            refreshInvoices();
+            fetchPendingTasks();
+        } else {
+            const data = await response.json();
+            Alert.alert('Error', data.message || 'Failed to generate invoice');
+        }
+    } catch (error) {
+        Alert.alert('Error', 'Network request failed');
+    } finally {
+        setSubmittingInvoice(false);
+    }
   };
 
   const handleDeleteInvoice = (invoiceId: string) => {
@@ -289,9 +304,23 @@ export default function BillingScreen() {
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => {
-          setInvoices((prev) => prev.filter((inv) => inv.id !== invoiceId));
-          showBanner('success', 'Invoice deleted');
+        onPress: async () => {
+          try {
+            const response = await fetch(`${API_BASE}/billing/${invoiceId}`, {
+              method: 'DELETE',
+              headers: {
+                Authorization: `Bearer ${user?.token}`,
+              },
+            });
+            if (response.ok) {
+              setInvoices((prev) => prev.filter((inv) => inv._id !== invoiceId));
+              showBanner('success', 'Invoice deleted');
+            } else {
+              showBanner('error', 'Failed to delete invoice');
+            }
+          } catch (error) {
+            showBanner('error', 'Network error');
+          }
         },
       },
     ]);
@@ -319,26 +348,37 @@ export default function BillingScreen() {
     return null;
   };
 
-  const handlePayment = () => {
+  const handlePayment = async () => {
     const errorMessage = validatePayment();
     if (errorMessage) {
-      showBanner('error', errorMessage);
+      Alert.alert('Payment Error', errorMessage);
       return;
     }
 
     setProcessingPayment(true);
-    setTimeout(() => {
-      setProcessingPayment(false);
-      setPaymentSuccess(true);
-      if (paymentInvoice) {
-        setInvoices((prev) =>
-          prev.map((inv) => (inv.id === paymentInvoice.id ? { ...inv, status: 'paid' } : inv))
-        );
-      }
-      setTimeout(() => {
-        setPaymentVisible(false);
-      }, 2000);
-    }, 1800);
+    try {
+        const response = await fetch(`${API_BASE}/billing/${paymentInvoice?._id}/pay`, {
+            method: 'PUT',
+            headers: {
+                Authorization: `Bearer ${user?.token}`,
+            },
+        });
+
+        if (response.ok) {
+            setPaymentSuccess(true);
+            refreshInvoices();
+            setTimeout(() => {
+                setPaymentVisible(false);
+            }, 3000);
+        } else {
+            const data = await response.json();
+            Alert.alert('Payment Failed', data.message || 'Failed to process payment');
+        }
+    } catch (error) {
+        Alert.alert('Error', 'Network error while processing payment');
+    } finally {
+        setProcessingPayment(false);
+    }
   };
 
   const cardType = detectCardType(cardNumber);
@@ -373,9 +413,20 @@ export default function BillingScreen() {
 
       <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}>
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.headerTitle}>Services Payment & Billings</Text>
-            <Text style={styles.headerSubtitle}>Track invoices, revenue, and payments in one place.</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <TouchableOpacity style={styles.backButton} onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/(tabs)');
+              }
+            }}>
+              <Feather name="arrow-left" size={20} color={COLORS.textDark} />
+            </TouchableOpacity>
+            <View>
+              <Text style={styles.headerTitle}>Services Payment & Billings</Text>
+              <Text style={styles.headerSubtitle}>Track invoices, revenue, and payments in one place.</Text>
+            </View>
           </View>
           <TouchableOpacity style={styles.refreshButton} onPress={refreshInvoices}>
             <Feather name="refresh-cw" size={18} color={COLORS.textDark} />
@@ -417,17 +468,124 @@ export default function BillingScreen() {
         {role === 'admin' ? (
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
-              <Text style={styles.cardTitle}>Generate Invoice</Text>
+              <View>
+                <Text style={styles.cardTitle}>Service Management</Text>
+                <Text style={styles.cardSubtitle}>Generate invoices for completed tasks.</Text>
+              </View>
               <TouchableOpacity
                 style={styles.toggleButton}
-                onPress={() => setInvoiceOpen((prev) => !prev)}
+                onPress={() => setInvoiceOpen(true)}
               >
-                <Feather name={invoiceOpen ? 'x' : 'plus'} size={16} color={COLORS.white} />
-                <Text style={styles.toggleButtonText}>{invoiceOpen ? 'Cancel' : 'New Invoice'}</Text>
+                <Feather name="plus" size={16} color={COLORS.white} />
+                <Text style={styles.toggleButtonText}>New Invoice</Text>
               </TouchableOpacity>
             </View>
-            <Animated.View style={[styles.panel, { height: panelHeight }]}
-              pointerEvents={invoiceOpen ? 'auto' : 'none'}>
+          </View>
+        ) : null}
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{role === 'admin' ? 'All Invoices' : 'My Invoices'}</Text>
+
+          {loading ? (
+            <View style={styles.centered}>
+              <Animated.View style={{ transform: [{ rotate: rotation }] }}>
+                <Feather name="loader" size={20} color={COLORS.primary} />
+              </Animated.View>
+              <Text style={styles.loadingText}>Loading invoices…</Text>
+            </View>
+          ) : error ? (
+            <View style={styles.centered}>
+              <Feather name="alert-circle" size={20} color={COLORS.errorText} />
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity style={styles.retryButton} onPress={refreshInvoices}>
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : invoices.length === 0 ? (
+            <View style={styles.centered}>
+              <Feather name="file-text" size={28} color="rgba(0,0,0,0.25)" />
+              <Text style={styles.emptyText}>No invoices found.</Text>
+            </View>
+          ) : (
+            <View style={styles.invoiceList}>
+              {invoices.map((invoice) => (
+                <View key={invoice._id} style={styles.invoiceCard}>
+                  <View style={styles.invoiceTopRow}>
+                    <Text style={styles.invoiceId}>{invoice.invoiceId}</Text>
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        invoice.status === 'paid' ? styles.statusPaid : styles.statusUnpaid,
+                      ]}
+                    >
+                      <Text
+                        style={
+                          invoice.status === 'paid' ? styles.statusTextPaid : styles.statusTextUnpaid
+                        }
+                      >
+                        {invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.invoiceMeta}>
+                    {new Date(invoice.createdAt).toLocaleDateString()} | {invoice.taskType}
+                  </Text>
+                  {role === 'admin' ? (
+                    <Text style={styles.invoiceMeta}>Resident: {invoice.user.name} · Task {invoice.pickup._id.slice(-6).toUpperCase()}</Text>
+                  ) : null}
+                  <Text style={styles.invoiceMeta}>
+                    Waste Rs. {invoice.wasteFee} / Labor Rs. {invoice.laborFee} / Vehicle Rs. {invoice.vehicleFee}
+                    {invoice.discount ? ` / Discount -Rs. ${invoice.discount}` : ''}
+                  </Text>
+                  <Text style={styles.invoiceTotal}>Total {formatCurrency(invoice.total)}</Text>
+                  <View style={styles.invoiceActions}>
+                    {role !== 'admin' && invoice.status === 'unpaid' ? (
+                      <TouchableOpacity style={styles.payButton} onPress={() => openPaymentModal(invoice)}>
+                        <Feather name="credit-card" size={16} color={COLORS.primaryDark} />
+                        <Text style={styles.payButtonText}>Pay Now</Text>
+                      </TouchableOpacity>
+                    ) : invoice.status === 'unpaid' && role === 'admin' ? (
+                      <View style={styles.awaitingRow}>
+                        <Feather name="clock" size={14} color={COLORS.amber} />
+                        <Text style={styles.awaitingText}>Awaiting Payment</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.paidRow}>
+                        <Feather name="check-circle" size={14} color={COLORS.primary} />
+                        <Text style={styles.paidText}>Paid</Text>
+                      </View>
+                    )}
+                    {role === 'admin' ? (
+                      <TouchableOpacity onPress={() => handleDeleteInvoice(invoice._id)}>
+                        <Feather name="trash-2" size={18} color="#ef4444" />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      <Modal visible={invoiceOpen} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalSheet, { maxHeight: '95%' }]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <View style={styles.sheetIcon}>
+                <Feather name="file-plus" size={18} color={COLORS.primaryDark} />
+              </View>
+              <View style={styles.sheetTitleWrap}>
+                <Text style={styles.sheetTitle}>Generate Invoice</Text>
+                <Text style={styles.sheetSubtitle}>Pick a task and set charges</Text>
+              </View>
+              <TouchableOpacity onPress={() => setInvoiceOpen(false)}>
+                <Feather name="x" size={18} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
               <View style={styles.stepRow}>
                 <View style={styles.stepBadge}>
                   <Text style={styles.stepBadgeText}>1</Text>
@@ -437,6 +595,7 @@ export default function BillingScreen() {
                   <Text style={styles.stepSubtitle}>Pick a task to generate a billing invoice.</Text>
                 </View>
               </View>
+
               {tasks.length === 0 ? (
                 <View style={styles.infoBanner}>
                   <Feather name="check-circle" size={18} color={COLORS.primaryDark} />
@@ -445,10 +604,10 @@ export default function BillingScreen() {
               ) : (
                 <View style={styles.taskList}>
                   {tasks.map((task) => {
-                    const selected = selectedTask?.id === task.id;
+                    const selected = selectedTask?._id === task._id;
                     return (
                       <TouchableOpacity
-                        key={task.id}
+                        key={task._id}
                         style={[styles.taskCard, selected && styles.taskCardSelected]}
                         onPress={() => setSelectedTask(task)}
                       >
@@ -456,20 +615,16 @@ export default function BillingScreen() {
                           {selected ? <View style={styles.radioInner} /> : null}
                         </View>
                         <View style={styles.taskContent}>
-                          <Text style={styles.taskId}>{task.id}</Text>
+                          <Text style={styles.taskId}>Task ID: {task._id.slice(-6).toUpperCase()}</Text>
                           <View style={styles.taskRow}>
                             <Feather name="map-pin" size={14} color={COLORS.textMuted} />
-                            <Text style={styles.taskMeta}>{task.location}</Text>
+                            <Text style={styles.taskMeta} numberOfLines={2} ellipsizeMode="tail">{task.location.address}</Text>
                           </View>
                           <View style={styles.taskRow}>
                             <Feather name="user" size={14} color={COLORS.textMuted} />
-                            <Text style={styles.taskMeta}>{task.residentName}</Text>
+                            <Text style={styles.taskMeta}>{task.user.name}</Text>
                           </View>
-                          <View style={styles.taskRow}>
-                            <Feather name="truck" size={14} color={COLORS.textMuted} />
-                            <Text style={styles.taskMeta}>{task.vehicle}</Text>
-                          </View>
-                          <Text style={styles.taskMeta}>{task.date}</Text>
+                          <Text style={styles.taskMeta}>{new Date(task.createdAt).toLocaleDateString()}</Text>
                         </View>
                       </TouchableOpacity>
                     );
@@ -485,10 +640,10 @@ export default function BillingScreen() {
                     </View>
                     <View style={styles.stepTextWrap}>
                       <Text style={styles.stepTitle}>
-                        Set Charges for {selectedTask.id}
+                        Set Charges for {selectedTask._id.slice(-6).toUpperCase()}
                       </Text>
                       <Text style={styles.stepSubtitle}>
-                        Invoice will be sent to {selectedTask.residentName}
+                        Invoice will be sent to {selectedTask.user.name}
                       </Text>
                     </View>
                   </View>
@@ -550,32 +705,51 @@ export default function BillingScreen() {
                         onBlur={() => setFocusedField(null)}
                       />
                     </View>
+                    <View style={styles.inputBlock}>
+                      <Text style={styles.inputLabel}>Discount (Rs.)</Text>
+                      <TextInput
+                        style={[
+                          styles.input,
+                          focusedField === 'discount' && styles.inputFocused,
+                        ]}
+                        keyboardType="numeric"
+                        value={discount}
+                        onChangeText={setDiscount}
+                        onFocus={() => setFocusedField('discount')}
+                        onBlur={() => setFocusedField(null)}
+                        placeholder="0"
+                      />
+                    </View>
                   </View>
 
                   <View style={styles.feeBox}>
                     <View style={styles.feeRow}>
                       <Text style={styles.feeLabel}>Waste</Text>
-                      <Text style={styles.feeValue}>${wasteFee}</Text>
+                      <Text style={styles.feeValue}>Rs. {wasteFee}</Text>
                     </View>
                     <View style={styles.feeRow}>
                       <Text style={styles.feeLabel}>Labor</Text>
-                      <Text style={styles.feeValue}>${laborFee}</Text>
+                      <Text style={styles.feeValue}>Rs. {laborFee}</Text>
                     </View>
                     <View style={styles.feeRow}>
                       <Text style={styles.feeLabel}>Vehicle</Text>
-                      <Text style={styles.feeValue}>${vehicleFee}</Text>
+                      <Text style={styles.feeValue}>Rs. {vehicleFee}</Text>
+                    </View>
+                    <View style={styles.feeRow}>
+                      <Text style={styles.feeLabel}>Discount</Text>
+                      <Text style={[styles.feeValue, { color: '#ef4444' }]}>-Rs. {discount}</Text>
                     </View>
                     <View style={styles.feeTotalRow}>
                       <Text style={styles.feeTotalLabel}>Total</Text>
                       <Text style={styles.feeTotalValue}>
-                        {formatCurrency(Number(wasteFee) + Number(laborFee) + Number(vehicleFee))}
+                        {formatCurrency(Math.max(0, Number(wasteFee) + Number(laborFee) + Number(vehicleFee) - Number(discount)))}
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.recipientBanner}>
                     <Text style={styles.recipientText}>
-                      Invoice will be sent to {selectedTask.residentName}
+                      Invoice will be sent to {selectedTask.user.name}
                     </Text>
                   </View>
 
@@ -594,93 +768,10 @@ export default function BillingScreen() {
                   </TouchableOpacity>
                 </View>
               ) : null}
-            </Animated.View>
+            </ScrollView>
           </View>
-        ) : null}
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{role === 'admin' ? 'All Invoices' : 'My Invoices'}</Text>
-
-          {loading ? (
-            <View style={styles.centered}>
-              <Animated.View style={{ transform: [{ rotate: rotation }] }}>
-                <Feather name="loader" size={20} color={COLORS.primary} />
-              </Animated.View>
-              <Text style={styles.loadingText}>Loading invoices…</Text>
-            </View>
-          ) : error ? (
-            <View style={styles.centered}>
-              <Feather name="alert-circle" size={20} color={COLORS.errorText} />
-              <Text style={styles.errorText}>{error}</Text>
-              <TouchableOpacity style={styles.retryButton} onPress={refreshInvoices}>
-                <Text style={styles.retryButtonText}>Retry</Text>
-              </TouchableOpacity>
-            </View>
-          ) : invoices.length === 0 ? (
-            <View style={styles.centered}>
-              <Feather name="file-text" size={28} color="rgba(0,0,0,0.25)" />
-              <Text style={styles.emptyText}>No invoices found.</Text>
-            </View>
-          ) : (
-            <View style={styles.invoiceList}>
-              {invoices.map((invoice) => (
-                <View key={invoice.id} style={styles.invoiceCard}>
-                  <View style={styles.invoiceTopRow}>
-                    <Text style={styles.invoiceId}>{invoice.id}</Text>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        invoice.status === 'paid' ? styles.statusPaid : styles.statusUnpaid,
-                      ]}
-                    >
-                      <Text
-                        style={
-                          invoice.status === 'paid' ? styles.statusTextPaid : styles.statusTextUnpaid
-                        }
-                      >
-                        {invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.invoiceMeta}>
-                    {invoice.date} | {invoice.taskType}
-                  </Text>
-                  {role === 'admin' ? (
-                    <Text style={styles.invoiceMeta}>Resident: {invoice.residentName} · Task {invoice.taskId}</Text>
-                  ) : null}
-                  <Text style={styles.invoiceMeta}>
-                    Waste ${invoice.wasteFee} / Labor ${invoice.laborFee} / Vehicle ${invoice.vehicleFee}
-                  </Text>
-                  <Text style={styles.invoiceTotal}>Total {formatCurrency(invoice.total)}</Text>
-                  <View style={styles.invoiceActions}>
-                    {role !== 'admin' && invoice.status === 'unpaid' ? (
-                      <TouchableOpacity style={styles.payButton} onPress={() => openPaymentModal(invoice)}>
-                        <Feather name="credit-card" size={16} color={COLORS.primaryDark} />
-                        <Text style={styles.payButtonText}>Pay Now</Text>
-                      </TouchableOpacity>
-                    ) : invoice.status === 'unpaid' && role === 'admin' ? (
-                      <View style={styles.awaitingRow}>
-                        <Feather name="clock" size={14} color={COLORS.amber} />
-                        <Text style={styles.awaitingText}>Awaiting Payment</Text>
-                      </View>
-                    ) : (
-                      <View style={styles.paidRow}>
-                        <Feather name="check-circle" size={14} color={COLORS.primary} />
-                        <Text style={styles.paidText}>Paid</Text>
-                      </View>
-                    )}
-                    {role === 'admin' ? (
-                      <TouchableOpacity onPress={() => handleDeleteInvoice(invoice.id)}>
-                        <Feather name="trash-2" size={18} color="#ef4444" />
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
-      </ScrollView>
+      </Modal>
 
       <Modal visible={paymentVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
@@ -692,7 +783,7 @@ export default function BillingScreen() {
               </View>
               <View style={styles.sheetTitleWrap}>
                 <Text style={styles.sheetTitle}>Complete Payment</Text>
-                <Text style={styles.sheetSubtitle}>{paymentInvoice?.id}</Text>
+                <Text style={styles.sheetSubtitle}>{paymentInvoice?.invoiceId}</Text>
               </View>
               <TouchableOpacity onPress={() => setPaymentVisible(false)}>
                 <Feather name="x" size={18} color={COLORS.textMuted} />
@@ -710,7 +801,7 @@ export default function BillingScreen() {
                   <Feather name="check" size={22} color={COLORS.white} />
                 </Animated.View>
                 <Text style={styles.successTitle}>Payment Successful!</Text>
-                <Text style={styles.successSub}>{formatCurrency(totalDue)} · {paymentInvoice?.id}</Text>
+                <Text style={styles.successSub}>{formatCurrency(totalDue)} · {paymentInvoice?.invoiceId}</Text>
               </View>
             ) : (
               <View>
@@ -870,6 +961,11 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 4,
   },
+  backButton: {
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: '#f3f4f6',
+  },
   refreshButton: {
     backgroundColor: '#f3f4f6',
     borderRadius: 8,
@@ -941,6 +1037,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.textDark,
   },
+  cardSubtitle: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
   toggleButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -965,17 +1066,22 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   stepBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: COLORS.primary,
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   stepBadgeText: {
     color: COLORS.white,
-    fontWeight: '700',
-    fontSize: 12,
+    fontWeight: '800',
+    fontSize: 14,
   },
   stepTextWrap: {
     flex: 1,
@@ -1008,13 +1114,18 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   taskCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
-    padding: 12,
+    borderColor: '#f3f4f6',
+    padding: 16,
     flexDirection: 'row',
-    gap: 12,
+    gap: 16,
     backgroundColor: COLORS.white,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   taskCardSelected: {
     backgroundColor: COLORS.successBg,
@@ -1084,15 +1195,22 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
     fontWeight: '600',
   },
+  panel: {
+    overflow: 'hidden',
+    paddingBottom: 10,
+  },
   inputGrid: {
-    gap: 10,
+    gap: 16,
+    marginVertical: 10,
   },
   inputBlock: {
-    gap: 6,
+    gap: 8,
   },
   inputLabel: {
-    fontSize: 12,
-    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textDark,
+    opacity: 0.8,
   },
   input: {
     borderWidth: 1,
@@ -1105,14 +1223,21 @@ const styles = StyleSheet.create({
   },
   inputFocused: {
     borderColor: COLORS.primary,
+    backgroundColor: '#fff',
+    shadowColor: COLORS.primary,
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   feeBox: {
-    borderRadius: 8,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e5e7eb',
-    padding: 12,
-    gap: 8,
-    backgroundColor: COLORS.white,
+    padding: 16,
+    gap: 12,
+    backgroundColor: '#f9fafb',
+    marginVertical: 12,
   },
   feeRow: {
     flexDirection: 'row',

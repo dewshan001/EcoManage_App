@@ -16,6 +16,12 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="dashboard"
+        options={{
+          title: 'Dashboard',
+        }}
+      />
+      <Tabs.Screen
         name="pickup"
         options={{
           title: 'My Pickup',
@@ -32,6 +38,18 @@ export default function TabLayout() {
         name="profile"
         options={{
           title: 'Profile',
+        }}
+      />
+      <Tabs.Screen
+        name="manager"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="worker"
+        options={{
+          href: null,
         }}
       />
       {/* Hide the explore tab if it still exists but we don't want it in the bottom bar */}

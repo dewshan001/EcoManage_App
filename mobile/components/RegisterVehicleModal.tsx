@@ -34,6 +34,7 @@ export default function RegisterVehicleModal({
   onClose,
   onRegister,
 }: RegisterVehicleModalProps) {
+  const [vehicleId] = useState(`VEH-${Math.floor(1000 + Math.random() * 9000)}`);
   const [plateNumber, setPlateNumber] = useState('');
   const [vehicleType, setVehicleType] = useState('Compactor Truck');
   const [fuel, setFuel] = useState('Diesel');
@@ -45,9 +46,11 @@ export default function RegisterVehicleModal({
 
   const handleRegister = () => {
     onRegister({
-      plateNumber,
-      vehicleType,
-      fuel,
+      vehicleId,
+      name: `${vehicleType} ${plateNumber}`,
+      registrationNumber: plateNumber,
+      type: vehicleType,
+      fuelType: fuel,
       capacity,
       driver,
     });
@@ -152,7 +155,7 @@ export default function RegisterVehicleModal({
                   <View style={styles.fieldContainer}>
                     <Text style={styles.fieldLabel}>VEHICLE ID</Text>
                     <View style={[styles.input, styles.readOnlyInput]}>
-                      <Text style={styles.vehicleIdText}>VEH-5714</Text>
+                      <Text style={styles.vehicleIdText}>{vehicleId}</Text>
                     </View>
                   </View>
                   <View style={styles.fieldContainer}>

@@ -1,9 +1,10 @@
 import { Feather } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuth } from '@/app/context/auth-context';
+import { useAuth } from '@/context/auth-context';
 import { API_URL } from '@/constants/configs';
 
 type WorkerStatus = 'Available' | 'On Duty' | 'On Leave';
@@ -18,11 +19,7 @@ type WorkerItem = {
   status: WorkerStatus;
 };
 
-const DEMO_WORKERS: WorkerItem[] = [
-  { id: '1', workerId: 'W-001', name: 'John Doe', role: 'Driver', contact: '0771234567', status: 'Available' },
-  { id: '2', workerId: 'W-002', name: 'Jane Smith', role: 'Loader', contact: '0777654321', status: 'On Duty' },
-  { id: '3', workerId: 'W-003', name: 'Sam Wilson', role: 'Driver', contact: '0711111111', status: 'Available' },
-];
+
 
 export default function WorkersScreen() {
   const [workers, setWorkers] = useState<WorkerItem[]>([]);
@@ -41,7 +38,8 @@ export default function WorkersScreen() {
   const drawerAnim = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
 
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, logout } = useAuth();
 
   const fetchWorkers = async () => {
     try {
@@ -68,12 +66,13 @@ export default function WorkersScreen() {
   }, []);
 
   const handleRegisterWorker = async () => {
-    if (!fullName || !email || !role) {
+    if (!fullName || !email || !password || !role) {
       Alert.alert('Error', 'Please fill in all required fields');
       return;
     }
 
     try {
+      console.log('Registering worker:', { email, hasPassword: !!password });
       const response = await fetch(`${API_URL}/api/workers`, {
         method: 'POST',
         headers: {
@@ -83,6 +82,7 @@ export default function WorkersScreen() {
         body: JSON.stringify({
           name: fullName,
           email,
+          password,
           role,
           specialty,
           contact,
@@ -96,7 +96,10 @@ export default function WorkersScreen() {
         setRegisterModalVisible(false);
         setFullName('');
         setEmail('');
+        setPassword('');
         setContact('');
+        setRole('Collector');
+        setSpecialty('General Waste');
         fetchWorkers();
       } else {
         Alert.alert('Registration Failed', data.message || 'Something went wrong');
@@ -155,7 +158,16 @@ export default function WorkersScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 10, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+        <TouchableOpacity style={styles.menuButton} onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/(tabs)');
+          }
+        }}>
+          <Feather name="arrow-left" size={20} color="#1f2937" />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -574,6 +586,14 @@ export default function WorkersScreen() {
               <TouchableOpacity style={styles.registerButton} onPress={() => setRegisterModalVisible(true)}>
                 <Text style={styles.registerButtonText}>+ Register Worker</Text>
               </TouchableOpacity>
+              <TouchableOpacity 
+                style={[styles.registerButton, { marginTop: 12, backgroundColor: 'rgba(239, 68, 68, 0.8)' }]} 
+                onPress={async () => {
+                  await logout();
+                  router.replace('/login');
+                }}>
+                <Text style={styles.registerButtonText}>Logout</Text>
+              </TouchableOpacity>
             </View>
           </Animated.View>
         </View>
@@ -627,6 +647,19 @@ export default function WorkersScreen() {
                   value={email}
                   onChangeText={setEmail}
                   keyboardType="email-address"
+                />
+              </View>
+
+              {/* Contact Number */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>CONTACT NUMBER</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="e.g. 077 123 4567"
+                  placeholderTextColor="#d1d5db"
+                  value={contact}
+                  onChangeText={setContact}
+                  keyboardType="phone-pad"
                 />
               </View>
 

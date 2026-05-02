@@ -1,9 +1,10 @@
 import { Feather } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Animated, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuth } from '@/app/context/auth-context';
+import { useAuth } from '@/context/auth-context';
 import { API_URL } from '@/constants/configs';
 
 type ResidentStatus = 'Active' | 'Pending' | 'Inactive';
@@ -16,11 +17,7 @@ type ResidentItem = {
   status: ResidentStatus;
 };
 
-const DEMO_RESIDENTS: ResidentItem[] = [
-  { id: '1', residentId: 'R-001', name: 'Ayesha Perera', address: 'Sector A, Block 12', role: 'Household Lead', status: 'Active' },
-  { id: '2', residentId: 'R-002', name: 'Nimal Fernando', address: 'Sector B, Block 05', role: 'Tenant', status: 'Active' },
-  { id: '3', residentId: 'R-003', name: 'Kasun Jayasuriya', address: 'Sector C, Block 08', role: 'Property Owner', status: 'Pending' },
-];
+
 
 const NAV_ITEMS = [
   { key: 'dashboard', label: 'User Dashboard', icon: 'bar-chart-2' as const, description: 'Overview of all active users and accounts' },
@@ -42,11 +39,14 @@ export default function UsersScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [residentRole, setResidentRole] = useState('Household Lead');
   const [residentRoleDropdownOpen, setResidentRoleDropdownOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const drawerAnim = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const { user } = useAuth();
 
@@ -58,11 +58,14 @@ export default function UsersScreen() {
         },
       });
       const data = await response.json();
-      if (response.ok) {
+      if (response.ok && Array.isArray(data)) {
         setResidents(data);
+      } else {
+        setResidents([]);
       }
     } catch (error) {
       console.error('Fetch users failed', error);
+      setResidents([]);
     } finally {
       setLoading(false);
     }
@@ -71,6 +74,74 @@ export default function UsersScreen() {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  const handleRegisterUser = async () => {
+    if (!fullName || !email || !password) {
+      Alert.alert('Error', 'Please fill in all required fields');
+      return;
+    }
+    setCreating(true);
+    try {
+      const response = await fetch(`${API_URL}/api/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user?.token}`,
+        },
+        body: JSON.stringify({
+          name: fullName,
+          email,
+          password,
+          phone,
+          role: 'user', // Backend forces 'user' but good to be explicit
+        }),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        Alert.alert('Success', 'Resident account created');
+        setRegisterModalVisible(false);
+        setFullName('');
+        setEmail('');
+        setPassword('');
+        setPhone('');
+        fetchUsers();
+      } else {
+        Alert.alert('Error', data.message || 'Failed to create resident');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Network request failed');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteUser = async (id: string, name: string) => {
+    Alert.alert('Delete Resident', `Are you sure you want to remove ${name}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const response = await fetch(`${API_URL}/api/users/${id}`, {
+              method: 'DELETE',
+              headers: {
+                Authorization: `Bearer ${user?.token}`,
+              },
+            });
+            if (response.ok) {
+              fetchUsers();
+            } else {
+              const data = await response.json();
+              Alert.alert('Error', data.message || 'Failed to delete');
+            }
+          } catch (error) {
+            Alert.alert('Error', 'Network request failed');
+          }
+        },
+      },
+    ]);
+  };
 
   const roleOptions = ['Household Lead', 'Tenant', 'Property Owner', 'Account Holder'];
 
@@ -111,6 +182,7 @@ export default function UsersScreen() {
   });
 
   const residentStats = useMemo(() => {
+    if (!Array.isArray(residents)) return { total: 0, active: 0, pending: 0 };
     const total = residents.length;
     const active = residents.filter((resident) => resident.status === 'Active').length;
     const pending = residents.filter((resident) => resident.status === 'Pending').length;
@@ -118,6 +190,7 @@ export default function UsersScreen() {
   }, [residents]);
 
   const filteredResidents = useMemo(() => {
+    if (!Array.isArray(residents)) return [];
     const query = searchQuery.trim().toLowerCase();
     if (!query) {
       return residents;
@@ -133,7 +206,16 @@ export default function UsersScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 10, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+        <TouchableOpacity style={styles.menuButton} onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/(tabs)');
+          }
+        }}>
+          <Feather name="arrow-left" size={20} color="#1f2937" />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -190,18 +272,23 @@ export default function UsersScreen() {
                 {filteredResidents.map((resident, index) => (
                   <View key={resident._id} style={[styles.residentCard, index !== filteredResidents.length - 1 && styles.residentCardBorder]}>
                     <View style={styles.residentAvatar}>
-                      <Text style={styles.residentAvatarText}>{resident.name.charAt(0)}</Text>
+                      <Text style={styles.residentAvatarText}>{resident.name ? resident.name.charAt(0) : '?'}</Text>
                     </View>
                     <View style={styles.residentInfo}>
-                      <Text style={styles.residentName}>{resident.name}</Text>
-                      <Text style={styles.residentMeta}>{resident.email} • {resident.role}</Text>
+                      <Text style={styles.residentName}>{resident.name || 'Unknown'}</Text>
+                      <Text style={styles.residentMeta}>{resident.email || 'No Email'} • {resident.role || 'User'}</Text>
                     </View>
-                    <View style={[
-                      styles.residentStatus,
-                      resident.status === 'Active' && styles.residentStatusActive,
-                      resident.status === 'Pending' && styles.residentStatusPending,
-                    ]}>
-                      <Text style={styles.residentStatusText}>{resident.status.toUpperCase()}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <View style={[
+                        styles.residentStatus,
+                        resident.status === 'Active' && styles.residentStatusActive,
+                        resident.status === 'Pending' && styles.residentStatusPending,
+                      ]}>
+                        <Text style={styles.residentStatusText}>{(resident.status || 'Active').toUpperCase()}</Text>
+                      </View>
+                      <TouchableOpacity onPress={() => handleDeleteUser(resident._id, resident.name)}>
+                        <Feather name="trash-2" size={18} color="#ef4444" />
+                      </TouchableOpacity>
                     </View>
                   </View>
                 ))}
@@ -325,6 +412,11 @@ export default function UsersScreen() {
               </View>
 
               <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>PASSWORD</Text>
+                <TextInput style={styles.formInput} placeholder="Set a temporary password" placeholderTextColor="#d1d5db" value={password} onChangeText={setPassword} secureTextEntry />
+              </View>
+
+              <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>PHONE</Text>
                 <TextInput style={styles.formInput} placeholder="e.g. 0771234567" placeholderTextColor="#d1d5db" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
               </View>
@@ -370,15 +462,9 @@ export default function UsersScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.submitButton}
-                onPress={() => {
-                  setRegisterModalVisible(false);
-                  setFullName('');
-                  setEmail('');
-                  setPhone('');
-                  setResidentRole('Household Lead');
-                  setResidentRoleDropdownOpen(false);
-                }}>
-                <Text style={styles.submitButtonText}>Register</Text>
+                onPress={handleRegisterUser}
+                disabled={creating}>
+                {creating ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>Register</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -522,9 +608,13 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
   },
-  residentList: {
+  residentsList: {
     marginTop: 14,
     gap: 10,
+  },
+  residentCardBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
   },
   residentCard: {
     flexDirection: 'row',

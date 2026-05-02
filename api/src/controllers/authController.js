@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Worker = require('../models/Worker');
 const generateToken = require('../utils/generateToken');
 
 // @desc    Register a new user
@@ -18,7 +19,7 @@ const registerUser = async (req, res) => {
     name,
     email,
     password,
-    role: role || 'guest',
+    role: role || 'user',
   });
 
   if (user) {
@@ -27,6 +28,8 @@ const registerUser = async (req, res) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      address: user.address,
+      profilePicture: user.profilePicture,
       token: generateToken(user._id),
     });
   } else {
@@ -40,14 +43,22 @@ const registerUser = async (req, res) => {
 const authUser = async (req, res) => {
   const { email, password } = req.body;
 
-  const user = await User.findOne({ email });
+  let user = await User.findOne({ email });
+  let isWorker = false;
+
+  if (!user) {
+    user = await Worker.findOne({ email });
+    isWorker = true;
+  }
 
   if (user && (await user.matchPassword(password))) {
     res.json({
       _id: user._id,
       name: user.name,
       email: user.email,
-      role: user.role,
+      role: isWorker ? 'worker' : user.role,
+      address: isWorker ? '' : user.address,
+      profilePicture: isWorker ? '' : user.profilePicture,
       token: generateToken(user._id),
     });
   } else {

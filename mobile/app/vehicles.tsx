@@ -1,8 +1,11 @@
 import { Feather } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RegisterVehicleModal from '@/components/RegisterVehicleModal';
+import { useAuth } from '@/context/auth-context';
+import { API_URL } from '@/constants/configs';
 
 type VehicleStatus = 'Available' | 'In Use' | 'Maintenance';
 
@@ -42,57 +45,6 @@ type MaintenanceItem = {
 
 const FILTER_OPTIONS: Array<'All' | VehicleStatus> = ['All', 'Available', 'In Use', 'Maintenance'];
 
-const DEMO_VEHICLES: VehicleItem[] = [
-  {
-    id: '1',
-    vehicleId: 'VEH-7261',
-    plateNumber: 'NW-BAJ-4155',
-    type: 'Water Tanker',
-    driver: 'Jar',
-    condition: 'Good',
-    location: '-',
-    fuelLevel: 100,
-    status: 'Available',
-    nextService: '—',
-  },
-  {
-    id: '2',
-    vehicleId: 'VEH-3943',
-    plateNumber: 'NW-BAJ-4155',
-    type: 'Roll-Off Truck',
-    driver: 'Nana',
-    condition: 'Good',
-    location: '-',
-    fuelLevel: 100,
-    status: 'Available',
-    nextService: '—',
-  },
-  {
-    id: '3',
-    vehicleId: 'VEH-5602',
-    plateNumber: 'NW-BAJ-4155',
-    type: 'Mini Loader',
-    driver: 'Kai',
-    condition: 'Good',
-    location: '-',
-    fuelLevel: 100,
-    status: 'Available',
-    nextService: '—',
-  },
-  {
-    id: '4',
-    vehicleId: 'VEH-4422',
-    plateNumber: 'NW-BAJ-4155',
-    type: 'Compactor Truck',
-    driver: 'Pasi',
-    condition: 'Good',
-    location: '-',
-    fuelLevel: 100,
-    status: 'Available',
-    nextService: '—',
-  },
-];
-
 const DEMO_TASKS: TaskItem[] = [];
 
 const DEMO_MAINTENANCE: MaintenanceItem[] = [
@@ -105,6 +57,8 @@ const DEMO_MAINTENANCE: MaintenanceItem[] = [
 ];
 
 export default function VehiclesScreen() {
+  const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [activeView, setActiveView] = useState<'fleet' | 'tasks' | 'maintenance'>('fleet');
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,6 +67,76 @@ export default function VehiclesScreen() {
   const [registerModalVisible, setRegisterModalVisible] = useState(false);
   const drawerAnim = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
+
+  const router = useRouter();
+  const { user } = useAuth();
+
+  const fetchVehicles = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/vehicles`, {
+        headers: {
+          Authorization: `Bearer ${user?.token}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        // Map _id to id and registrationNumber to plateNumber if needed
+        const mappedVehicles = data.map((v: any) => ({
+          ...v,
+          id: v._id,
+          plateNumber: v.registrationNumber
+        }));
+        setVehicles(mappedVehicles);
+      }
+    } catch (error) {
+      console.error('Fetch vehicles failed', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegisterVehicle = async (newVehicle: any) => {
+    try {
+      const response = await fetch(`${API_URL}/api/vehicles`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user?.token}`,
+        },
+        body: JSON.stringify(newVehicle),
+      });
+      if (response.ok) {
+        fetchVehicles();
+      } else {
+        const error = await response.json();
+        console.error('Registration failed:', error.message);
+      }
+    } catch (error) {
+      console.error('Registration failed:', error);
+    }
+  };
+
+  const updateVehicleStatus = async (vehicleId: string, newStatus: VehicleStatus) => {
+    try {
+      const response = await fetch(`${API_URL}/api/vehicles/${vehicleId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user?.token}`,
+        },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (response.ok) {
+        fetchVehicles();
+      }
+    } catch (error) {
+      console.error('Update status failed:', error);
+    }
+  };
+
+  useEffect(() => {
+    fetchVehicles();
+  }, []);
 
   const openDrawer = () => {
     setDrawerVisible(true);
@@ -152,7 +176,7 @@ export default function VehiclesScreen() {
 
   const filteredVehicles = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return DEMO_VEHICLES.filter((vehicle) => {
+    return vehicles.filter((vehicle) => {
       const matchesFilter = activeFilter === 'All' || vehicle.status === activeFilter;
       const matchesQuery =
         !query ||
@@ -162,15 +186,15 @@ export default function VehiclesScreen() {
         vehicle.type.toLowerCase().includes(query);
       return matchesFilter && matchesQuery;
     });
-  }, [activeFilter, searchQuery]);
+  }, [activeFilter, searchQuery, vehicles]);
 
   const fleetStats = useMemo(() => {
-    const total = DEMO_VEHICLES.length;
-    const available = DEMO_VEHICLES.filter((vehicle) => vehicle.status === 'Available').length;
-    const inUse = DEMO_VEHICLES.filter((vehicle) => vehicle.status === 'In Use').length;
-    const maintenance = DEMO_VEHICLES.filter((vehicle) => vehicle.status === 'Maintenance').length;
+    const total = vehicles.length;
+    const available = vehicles.filter((vehicle) => vehicle.status === 'Available').length;
+    const inUse = vehicles.filter((vehicle) => vehicle.status === 'In Use').length;
+    const maintenance = vehicles.filter((vehicle) => vehicle.status === 'Maintenance').length;
     return { total, available, inUse, maintenance };
-  }, []);
+  }, [vehicles]);
 
   const pendingTasks = useMemo(
     () =>
@@ -183,13 +207,13 @@ export default function VehiclesScreen() {
   );
 
   const activeRoutes = useMemo(
-    () => DEMO_VEHICLES.filter((vehicle) => vehicle.status === 'In Use'),
-    []
+    () => vehicles.filter((vehicle) => vehicle.status === 'In Use'),
+    [vehicles]
   );
 
   const availablePool = useMemo(
-    () => DEMO_VEHICLES.filter((vehicle) => vehicle.status === 'Available'),
-    []
+    () => vehicles.filter((vehicle) => vehicle.status === 'Available'),
+    [vehicles]
   );
 
   const maintenanceStats = useMemo(() => {
@@ -201,7 +225,16 @@ export default function VehiclesScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 10, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+        <TouchableOpacity style={styles.menuButton} onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/(tabs)');
+          }
+        }}>
+          <Feather name="arrow-left" size={20} color="#1f2937" />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.menuButton} onPress={openDrawer}>
           <Feather name="menu" size={20} color="#1f2937" />
         </TouchableOpacity>
@@ -259,7 +292,7 @@ export default function VehiclesScreen() {
               </View>
               <View style={styles.countBadgeWrap}>
                 <Text style={styles.countBadgeText}>
-                  {filteredVehicles.length}/{DEMO_VEHICLES.length}
+                  {filteredVehicles.length}/{vehicles.length}
                 </Text>
               </View>
             </View>
@@ -326,9 +359,17 @@ export default function VehiclesScreen() {
                       </View>
                     </View>
 
-                    <TouchableOpacity style={styles.updateButton}>
+                    <TouchableOpacity 
+                      style={styles.updateButton}
+                      onPress={() => {
+                        const nextStatus: VehicleStatus = 
+                          vehicle.status === 'Available' ? 'In Use' : 
+                          vehicle.status === 'In Use' ? 'Maintenance' : 'Available';
+                        updateVehicleStatus(vehicle.id, nextStatus);
+                      }}
+                    >
                       <Text style={styles.updateButtonText}>Update Status</Text>
-                      <Feather name="chevron-down" size={14} color="#4b5563" />
+                      <Feather name="refresh-cw" size={14} color="#4b5563" />
                     </TouchableOpacity>
                   </View>
                 );
@@ -529,10 +570,7 @@ export default function VehiclesScreen() {
       <RegisterVehicleModal
         visible={registerModalVisible}
         onClose={() => setRegisterModalVisible(false)}
-        onRegister={(newVehicle) => {
-          console.log('Registering vehicle:', newVehicle);
-          // Here you would typically add the vehicle to your state or database
-        }}
+        onRegister={handleRegisterVehicle}
       />
 
       {drawerVisible ? (

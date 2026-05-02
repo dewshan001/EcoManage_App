@@ -1,4 +1,4 @@
-import { safeRemoveItem } from '@/app/utils/safe-storage';
+import { safeRemoveItem } from '@/utils/safe-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,7 +16,7 @@ import {
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuth } from '@/app/context/auth-context';
+import { useAuth } from '@/context/auth-context';
 const { height } = Dimensions.get('window');
 
 const BRAND = {
@@ -188,27 +188,46 @@ export default function HomeScreen() {
   const heroHeight = useMemo(() => height * 0.85, []);
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
-  const { role, logout } = useAuth();
+  const { role, user, logout } = useAuth();
 
-  const menuItems = useMemo(
-    () =>
-      role === 'admin'
-        ? [
-            { label: 'Home', icon: 'home-outline', route: '/(tabs)' },
-            { label: 'Review & Tasks', icon: 'clipboard-check-outline', route: '/review' },
-            { label: 'Vehicles', icon: 'truck-outline', route: '/vehicles' },
-            { label: 'Workers', icon: 'people-outline', route: '/workers' },
-            { label: 'Managers', icon: 'briefcase-outline', route: '/managers' },
-            { label: 'Users', icon: 'person-outline', route: '/users' },
-            { label: 'Billing', icon: 'card-outline', route: '/billing' },
-          ]
-        : [
-            { label: 'Home', icon: 'home-outline', route: '/(tabs)' },
-            { label: 'About', icon: 'information-circle-outline', route: '/about' },
-            { label: 'Contact', icon: 'call-outline', route: '/contact' },
-          ],
-    [role]
-  );
+  const menuItems = useMemo(() => {
+    const baseItems = [{ label: 'Home', icon: 'home-outline', route: '/(tabs)' }];
+    
+    if (role === 'admin') {
+      return [
+        ...baseItems,
+        { label: 'Dispatch', icon: 'paper-plane-outline', route: '/operations' },
+        { label: 'Review & Tasks', icon: 'clipboard-outline', route: '/review' },
+        { label: 'Vehicles', icon: 'bus-outline', route: '/vehicles' },
+        { label: 'Workers', icon: 'people-outline', route: '/workers' },
+        { label: 'Managers', icon: 'briefcase-outline', route: '/managers' },
+        { label: 'Users', icon: 'person-outline', route: '/users' },
+        { label: 'Billing', icon: 'card-outline', route: '/billing' },
+      ];
+    } else if (role === 'manager') {
+      return [
+        ...baseItems,
+        { label: 'Dispatch', icon: 'paper-plane-outline', route: '/operations' },
+        { label: 'Manager Panel', icon: 'shield-checkmark-outline', route: '/(tabs)/manager' },
+        { label: 'Vehicles', icon: 'bus-outline', route: '/vehicles' },
+        { label: 'Workers', icon: 'people-outline', route: '/workers' },
+        { label: 'Billing', icon: 'card-outline', route: '/billing' },
+      ];
+    } else if (role === 'worker') {
+      return [
+        ...baseItems,
+        { label: 'My Tasks', icon: 'clipboard-outline', route: '/(tabs)/worker' },
+        { label: 'Profile', icon: 'person-outline', route: '/(tabs)/profile' },
+      ];
+    } else {
+      return [
+        ...baseItems,
+        { label: 'Dashboard', icon: 'grid-outline', route: '/(tabs)/dashboard' },
+        { label: 'About', icon: 'information-circle-outline', route: '/about' },
+        { label: 'Contact', icon: 'call-outline', route: '/contact' },
+      ];
+    }
+  }, [role]);
 
   const navigateSafe = (route: string) => {
     try {
@@ -262,19 +281,18 @@ export default function HomeScreen() {
                 </Pressable>
               ))}
             </View>
-            {role === 'admin' ? (
+            {role !== 'guest' ? (
               <View style={styles.menuFooter}>
                 <Pressable
                   style={({ pressed }) => [styles.menuLogout, pressed && styles.menuItemPressed]}
-                  onPress={() => {
+                  onPress={async () => {
                     setMenuOpen(false);
-                    safeRemoveItem('user');
-                    logout();
+                    await logout();
                     router.replace('/login');
                   }}>
                   <View style={styles.menuItemRow}>
                     <Ionicons name="log-out-outline" size={20} color={BRAND.textDark} />
-                    <Text style={styles.menuItemText}>Admin Logout</Text>
+                    <Text style={styles.menuItemText}>Logout</Text>
                   </View>
                 </Pressable>
               </View>
@@ -283,16 +301,23 @@ export default function HomeScreen() {
         </View>
       ) : null}
       <Pressable
-        onPress={() => router.push('/login')}
+        onPress={() => router.push(user ? '/(tabs)/dashboard' : '/login')}
         style={({ pressed }) => [
           styles.signInButton,
           { top: insets.top + 10 },
           pressed && styles.signInButtonPressed,
         ]}
         accessibilityRole="button"
-        accessibilityLabel="Sign in">
+        accessibilityLabel={user ? "Go to Dashboard" : "Sign in"}>
         <View style={styles.signInIconWrap}>
-          <Ionicons name="person-outline" size={20} color="#ffffff" />
+          {user?.profilePicture ? (
+            <Image 
+              source={{ uri: user.profilePicture }} 
+              style={styles.userIconImage} 
+            />
+          ) : (
+            <Ionicons name="person-outline" size={20} color="#ffffff" />
+          )}
         </View>
       </Pressable>
       <ScrollView
@@ -657,6 +682,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(26,26,26,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  userIconImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 17,
   },
   screen: {
     flex: 1,

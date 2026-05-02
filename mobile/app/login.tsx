@@ -1,11 +1,10 @@
-import { safeSetItem } from '@/app/utils/safe-storage';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
-import { useAuth } from '@/app/context/auth-context';
+import { useAuth } from '@/context/auth-context';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { API_URL } from '@/constants/configs';
@@ -89,11 +88,13 @@ export default function LoginScreen() {
       }
 
       // Successful login
-      login(data);
-      safeSetItem('user', JSON.stringify(data));
+      await login(data);
       setLoading(false);
       
-      const targetRoute = data.role === 'admin' ? '/workers' : '/(tabs)';
+      let targetRoute = '/(tabs)/dashboard';
+      if (data.role === 'admin') targetRoute = '/workers';
+      if (data.role === 'manager') targetRoute = '/(tabs)/manager';
+      
       openStatusModal('Welcome back', `${data.name}, login successful.`, 'success', targetRoute as any);
     } catch (error: any) {
       setLoading(false);

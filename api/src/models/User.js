@@ -19,8 +19,16 @@ const userSchema = mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: ['admin', 'guest'],
-      default: 'guest',
+      enum: ['user', 'admin', 'worker', 'manager'],
+      default: 'user',
+    },
+    address: {
+      type: String,
+      default: '',
+    },
+    profilePicture: {
+      type: String,
+      default: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=200&auto=format&fit=crop',
     },
   },
   {
@@ -34,9 +42,9 @@ userSchema.methods.matchPassword = async function (enteredPassword) {
 };
 
 // Middleware to hash password before saving
-userSchema.pre('save', async function (next) {
+userSchema.pre('save', async function () {
   if (!this.isModified('password')) {
-    next();
+    return;
   }
 
   const salt = await bcrypt.genSalt(10);

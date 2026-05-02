@@ -16,7 +16,11 @@ const getWorkers = async (req, res) => {
 // @route   POST /api/workers
 // @access  Private/Admin
 const createWorker = async (req, res) => {
-  const { name, email, role, specialty, contact } = req.body;
+  const { name, email, password, role, specialty, contact } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json({ message: 'Please provide all required fields (name, email, password)' });
+  }
 
   try {
     const workerExists = await Worker.findOne({ email });
@@ -28,6 +32,7 @@ const createWorker = async (req, res) => {
     const worker = await Worker.create({
       name,
       email,
+      password,
       role,
       specialty,
       contact,
@@ -35,6 +40,7 @@ const createWorker = async (req, res) => {
 
     res.status(201).json(worker);
   } catch (error) {
+    console.error('Worker Creation Error:', error);
     res.status(400).json({ message: error.message });
   }
 };
